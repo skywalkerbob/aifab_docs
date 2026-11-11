@@ -428,3 +428,61 @@ at its unimplemented gates. The probe then tore both down and the teardown was
 verified — no instances, no orphaned disks, no addresses — which is exactly what
 its contract promises. Cost was cents; the lesson is that a script whose header
 reads *"a stockout is a finding, not a retry trigger"* is not a syntax check.
+
+
+---
+
+## 2026-11-11 (later): the arms were CONFOUNDED, and Stage-C's own rule fixes them
+
+Re-reading `terraform/stage-c/variables.tf` while checking whether that stack
+could serve this experiment turned up the principle I had failed to apply to my
+own design. Its `host_machine_type` description:
+
+> *"n2-standard-96, NOT -80, and this is load-bearing. The 2-pod s3 slice is 60
+> switch VMs per host. On -80 that is 60/80 = 0.750 VM/vCPU — exactly the
+> density bound that has NEVER been validated on this family — so a failure
+> would be unattributable between the transport and the density. On -96 it is
+> 0.625, the point the eight-run n2 probe qualified: **density held at a proven
+> value, transport the only new variable.**"*
+
+### §5's arms did not hold density constant
+
+| | machine | hosts | per-host | **density** | |
+|---|---|---|---|---|---|
+| Arm A, as designed | 1 × n2-standard-80 | 1 | 59 | **0.738** | the UNVALIDATED bound |
+| Arm C, as designed | 2 × n2-standard-48 | 2 | 30 | 0.625 | the qualified point |
+
+**18% apart.** §5 listed this as a "residual confounder… stated rather than
+claimed away" — but stating a confounder is not controlling one. A CPU
+difference between those two arms is attributable to the tunnels OR to running
+one arm at an unvalidated density, and nothing in the measurement separates
+them. That is precisely the failure Stage-C refused to accept for its own slice.
+
+### Corrected arms — density held at the qualified point in BOTH
+
+| | machine | hosts | per-host | **density** | cross-host | $/h |
+|---|---|---|---|---|---|---|
+| **A** | 1 × n2-standard-96 | 1 | 59 | **0.615** | **0** | $9.32 |
+| **C** | 2 × n2-standard-48 | 2 | 30 | **0.625** | **224** | $4.66 |
+
+Within 1.6% of each other, both at the point the eight-run n2 probe qualified.
+**The tunnels become the only variable**, which is the whole claim the
+measurement needs to support.
+
+Derived, not chosen: `fabric_model.place()` against `tools/gcp_catalog.yaml`
+for every candidate machine. n2-standard-64 also splits to 2 hosts but at 0.469
+— further from A, and paying more ($6.22) for a worse control.
+
+### Stage-C needs no re-dimensioning after all
+
+`host_machine_type` is already a variable; the slice is selected by passing it,
+not by editing a default. `host_count` is validated to exactly 2, which is what
+Arm C is. So the stack can serve this experiment as written —
+
+    terraform -chdir=terraform/stage-c apply -var host_machine_type=n2-standard-48
+
+— and the only thing standing between here and a run is that the stack has
+never been applied, which is the user's to authorize. Its own
+`deploy/checks/stage-c-plan.sh` gate refuses any plan that changes, replaces or
+destroys an existing resource, so the authorization is bounded by a check rather
+than by reading 200 lines of plan output.
