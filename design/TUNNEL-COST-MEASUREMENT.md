@@ -368,3 +368,63 @@ A trap worth keeping: `http://localhost:8000/api/` returns **curl rc 7, code
 loopback. A liveness check written the obvious way would report a false DEAD and
 abort against a perfectly healthy SoT. The endpoint is derived from
 `docker port`, not written down.
+
+
+---
+
+## 2026-11-11: the instrument is complete; the RUN is blocked on the substrate
+
+### Done
+
+`tests/tunnel-cost-surfaces.sh` now has a **`snapshot <outdir> <label>`** entry
+point, which is what the probe brackets each measurement window with. It skips
+the cleanup trap and the precondition/baseline sweep — both of which sit BEFORE
+the capture primitives in file order, so a naive `case` at the bottom would have
+run a docker/netns cleanup and a `sudo docker ps` baseline at BOTH ENDS of every
+window, perturbing the softirq figure the window exists to measure. The underlay
+derivation is deliberately kept: without it no offload state is recorded and the
+per-byte cost is uninterpretable.
+
+The probe's `require_sampler` used to grep for a `case` branch — a SHAPE — and
+VOIDed on a correct implementation written as a guarded `if`. It now INVOKES the
+mode and requires rc=2 plus the usage line.
+
+Covered host-free by `t122` (90 assertions), with both guards proven able to
+fail.
+
+### The run is BLOCKED, and not on spend
+
+| arm | needs | state |
+|---|---|---|
+| **A** — 1 host, 0 tunnels | one host | deployable |
+| **C** — 2 hosts, 224 tunnels | the cross-host substrate | **unavailable** |
+
+**`terraform/stage-c` has never been applied** — verified, not recalled: its GCS
+backend has never been initialized (`terraform state list` returns *"Backend
+initialization required"*). And it is dimensioned for a different fabric:
+`host_count = 2`, `host_machine_type = n2-standard-96` (**$9.32/h**), for the
+2-pod s3 slice — not for `s1-512-small` (2 × n2-standard-48, ~$4.66/h).
+
+So Arm C has nowhere to run. Two ways forward, both needing a decision:
+
+1. **Apply Stage-C, re-dimensioned for `s1-512-small`**, and run the real
+   two-arm fabric experiment. This is the one that removes the
+   `pps_per_tunnel` unknown, because the fabric supplies its own load.
+2. **Implement the probe's gates 2-4** (lab build, forwarding proof, load
+   drive) and run the synthetic version on 2 × n2-standard-16 (~$1.56/h).
+   Cheaper and faster, but it measures a controlled flow rather than a fabric
+   and still needs a packet rate measured elsewhere to answer the capacity
+   question.
+
+(1) is the better experiment for the reason §5 gives. `terraform apply` on that
+stack is the user's to run.
+
+### A process note worth keeping
+
+`tunnel-cost-probe.sh run` was invoked to check whether the repaired sampler
+contract passed. **`run` is the paid path**; `plan` is the one that creates
+nothing. It passed the check and provisioned 2 × n2-standard-16 before refusing
+at its unimplemented gates. The probe then tore both down and the teardown was
+verified — no instances, no orphaned disks, no addresses — which is exactly what
+its contract promises. Cost was cents; the lesson is that a script whose header
+reads *"a stockout is a finding, not a retry trigger"* is not a syntax check.
