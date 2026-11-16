@@ -141,3 +141,67 @@ as prohibitions and obligations. `CLAUDE.md` §3 references this section.
 **The through-line:** distrust every green result until you can name the thing it
 measured and confirm that thing is the outcome, on the real system. Most of this
 project's cost was paid to results that were green and wrong.
+
+---
+
+## 8. A second family: when the CHECK reports benign and measured nothing
+
+Added 2026-11-16. §7's rules are about the SYSTEM under test. This family is one
+level up — the verification apparatus itself reporting something reassuring
+while examining nothing, or the wrong thing. Eight instances in a single stretch
+of work, every one of which looked green.
+
+| # | the reassuring report | what was actually true |
+|---|---|---|
+| 1 | `terraform plan: 0 to destroy` | `boot_disk.auto_delete` flipping `false -> true` on a live 200 GB disk holding a sim's data. Arming a future deletion is an ATTRIBUTE change, so the summary line is structurally blind to it. |
+| 2 | `terraform plan: ... will be updated in-place` | a resize of `gpufab-s11-fabric` from m3-megamem-128 back to n2-highmem-64 — 106 VMs at 1.66 VM/vCPU, the configuration recorded PROVEN FATAL and the reason `host-capacity.sh` exists. |
+| 3 | `SKIP full PromQL parse (promtool absent)` | 56 Grafana panel expressions bracket-counted rather than parsed. The skip named what was missing and not what to do, so nobody closed it. They all parse — the skip was hiding a clean result nobody could confirm. |
+| 4 | `SKIP live exposition not checked (pass --metrics URL)` | `verify.sh` accepted no `--metrics` flag. **The remedy the skip named did not exist**, so the check was unreachable from the suite no matter what an operator did. |
+| 5 | `SKIP gpufab-ops-01 is unreachable` | a live publish check that had silently stopped measuring after a host rename, and would have reported that skip forever. Visible only because its author appended "(this is not a pass)". |
+| 6 | `t121-red VERDICT: PROVEN`, `t123 62 passed` | neither was registered in `verify.sh`. Both ran by hand and **never once appeared in a suite total** — every "3622 PASS, 0 FAIL" excluded them. |
+| 7 | a `t_zero` grep passing | satisfied by the explanatory COMMENT beside the code it checked. Four separate times, including one where the module's own docstring named the literal it was forbidding. |
+| 8 | `t121-red` control passing | the mutation it applied could not change the verdict: `judge()` derived UNREADABLE from `observed == 0`, so stripping the REASON left the verdict untouched. The control had been blind since it was written. |
+
+### What they have in common
+
+**A report about what was EXAMINED was read as a report about what is TRUE.**
+"0 to destroy" is a statement about resources, not attributes. A skip is a
+statement about what did not run. A green from a hand-run test is a statement
+about one invocation. None of them is evidence about the system.
+
+### Rules — additions to §7, equally binding
+
+8. **A check must be able to FAIL, and you must have watched it do so.** Not
+   "the controls exist" — run them. A control that cannot change the verdict is
+   worse than no control, because it is counted. When a control passes,
+   confirm it failed for the REASON it names: this project has had a control
+   report success while the defect it reintroduced went undetected, and another
+   whose mutation targeted a branch no test case could reach.
+
+9. **A benign report is not a measurement.** A skip, a `0 to destroy`, a
+   `No changes`, a `not applicable` — each describes the scope of what was
+   looked at. Before trusting one, name what it would have had to examine to be
+   meaningful, and confirm it examined that. **Every skip must state how to
+   close it**, and that remedy must exist: a skip whose remedy is absent is a
+   permanent hole wearing the costume of a temporary one.
+
+10. **Sweep the PROPERTY, not the shape.** A pattern matches a spelling; the
+    defect is a behaviour. A sweep for `hostname -s | sed` missed three live
+    derivations that used `|| hostname` and reported "one derivation" while ten
+    remained. Key on what every variant shares — the fallback, the laundering,
+    the missing registration — and name exemptions individually, asserting each
+    one still EXISTS so the sweep cannot quietly become a scan of nothing.
+
+11. **A derived input is part of the measurement.** A denominator supplied by
+    the caller is a guess with a number's authority. The tunnel-cost window was
+    taken from a `sleep 3` while the counters were 3.2 s apart, because the read
+    happens inside a snapshot — 6.5% off, past the USER_HZ cross-check, which
+    would have made EVERY window of the paid run UNREADABLE. Measure the
+    denominator at the same instant as the numerator.
+
+12. **An experimental control stated is not a control imposed.** Two arms of a
+    measurement differed 18% in guest density while claiming to isolate
+    transport; the confound was documented as "a residual confounder stated
+    rather than claimed away" and left in place. Stating a confounder does not
+    control one. Hold it constant, assert that you did, and prove the assertion
+    fails when it is not.
