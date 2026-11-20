@@ -178,6 +178,29 @@ about one invocation. None of them is evidence about the system.
    report success while the defect it reintroduced went undetected, and another
    whose mutation targeted a branch no test case could reach.
 
+   **8a. A mutation must change behaviour BY CONSTRUCTION, not by chance** —
+   and watching a control fail ONCE does not establish this. Added 2026-11-20,
+   because rule 8 as first written was not sufficient. `t108-red` stripped
+   `sorted(keys)` from a 25-key SET and expected the contested VNI to move;
+   Python randomises string hashes per process, so the first key kept it about
+   1 run in 25, and in exactly those runs the control declared itself blind. It
+   had passed six consecutive suites. A sibling control replaced interface
+   names with `eth{hash(a_if)%64+1}` — the same randomised hash — which became
+   a NO-OP whenever it landed on an interface's own number, roughly 1 run in
+   4096: worse to diagnose, not better, because a control that goes blind
+   annually is one nobody believes.
+
+   The fixes are the shape to copy. `sorted(keys, reverse=True)` keeps the walk
+   ORDERED, so the mutation is a change of POLICY rather than a dice roll, and
+   the contested value provably moves. `eth99` against a 64-port maximum is
+   provably a name no link has. In both cases the new mutation was verified
+   across ten `PYTHONHASHSEED` values before being believed.
+
+   So: if a control's effect depends on iteration order, a hash, a timestamp, a
+   race or anything else the run does not fix, it is not a control — it is a
+   lottery ticket that usually wins. Make the difference structural, then prove
+   it over the varying input, not over one run.
+
 9. **A benign report is not a measurement.** A skip, a `0 to destroy`, a
    `No changes`, a `not applicable` — each describes the scope of what was
    looked at. Before trusting one, name what it would have had to examine to be
