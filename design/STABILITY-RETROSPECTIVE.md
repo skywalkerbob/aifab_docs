@@ -201,6 +201,47 @@ about one invocation. None of them is evidence about the system.
    lottery ticket that usually wins. Make the difference structural, then prove
    it over the varying input, not over one run.
 
+   **8b. The same hazard applies to the OBSERVATION, and there it is worse.**
+   Added 2026-12-29. Rule 8a governs the mutation; `t102` lost six weeks to the
+   other half. Its SIGKILL section probed for the child with
+   `pgrep -f "slowmake $NAME"`, and the OWNER's own argv ends with
+   `.../bin/slowmake <NAME>` — measured, three matching pids while no slowmake
+   process existed at all. So the wait loop exited before the child was forked,
+   `t_ok "the create child is running"` observed nothing, and the `kill -9`
+   landed at an arbitrary point in the owner's startup, sometimes inside the
+   fork→`prctl` window where `PR_SET_PDEATHSIG` is not yet armed and the child
+   genuinely IS orphaned. One failure in about 45 suites.
+
+   A probabilistic MUTATION costs you one control. A probabilistic OBSERVATION
+   costs you the assertion in both directions: none of that check's 43 green
+   runs can be credited with having seen a child, because the probe could not
+   tell a child from the owner. And its failures look exactly like flake, which
+   is the most expensive disguise a real defect can wear.
+
+   Two things generalise. **Have the subject announce itself** rather than
+   probing for it: the child now writes its own pid as its first statement,
+   which is strictly after `preexec_fn` has run, so the window is closed by
+   construction instead of by a wider timeout — and the probe then reads
+   `/proc/<pid>/cmdline`, which cannot match the owner and cannot read a
+   recycled pid as the child surviving. **And an intermittent failure in a
+   check whose system under test has not changed is evidence about the CHECK.**
+   `t102` passed 128/0 in four consecutive suites and the ownership tool was
+   untouched for six weeks; re-running until green would have buried that.
+
+   **8c. A bound that covers one REPRESENTATION covers nothing elsewhere, and
+   the planner answers anyway.** `max_vm_per_vcpu` is calibrated on QEMU guests
+   and enforced on `kind: sonic-vm` alone — by `place()` through `_is_vm`, and
+   by `host-capacity.sh` through `grep -c 'kind: *sonic-vm'`. At container or
+   frr fidelity BOTH evaluate to "nothing to bound", which is not a looser
+   bound but no bound: RAM is the only term left, and `place()` planned
+   s5-32768 — 2055 switch nodes, 99260 links — onto ONE n2-standard-80, at
+   $3.88/h with its 6800 cross-host links collapsed to zero. The deploy gate is
+   fail-closed and VOIDs, so the number never reaches a deploy; it reaches a
+   human, and `gcp_catalog.yaml`'s own header already says what that costs:
+   *"latent only because nobody provisioned from its host count"*. A bound
+   whose guard clause evaluates to false must refuse, not pass — and the
+   refusal must name the measurement that would lift it.
+
 9. **A benign report is not a measurement.** A skip, a `0 to destroy`, a
    `No changes`, a `not applicable` — each describes the scope of what was
    looked at. Before trusting one, name what it would have had to examine to be
