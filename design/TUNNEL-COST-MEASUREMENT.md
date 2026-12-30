@@ -899,7 +899,7 @@ REFUSES when it matches nothing at all.
 
 ### 10.9 What reading the diff found, after it was written and green
 
-Six defects, found by re-reading the gates once they existed and t124 was
+Seven defects, found by re-reading the gates once they existed and t124 was
 PROVEN. **Not one is reachable by a host-free test as the code stood** — which
 is why four of the six were moved into the library, where they are now covered,
 and why the remaining two are asserted as properties of the probe's text.
@@ -946,6 +946,37 @@ and why the remaining two are asserted as properties of the probe's text.
    check whose NAME is unmeasured cannot be audited. §18 sweeps it, shown firing
    on the line that was wrong and not on the escaped form three labels here use
    deliberately.
+
+7. **The structural fit's x-axis was taken on faith.** Gate 3 redirected both
+   `tc_lab_up` calls to `/dev/null`, so a lab that built 300 of the 480 tunnels
+   requested still produced an idle condition declaring `tunnels=480` — and
+   `structural_fit` regresses the slope against exactly that column. A fit
+   against numbers the box never had is not a looser fit; it is a different
+   measurement wearing the right units. `tc_lab_verify` now compares the deploy
+   status and the device count against what was asked, refuses a count it cannot
+   READ rather than reading it as zero, and refuses MORE devices as well as
+   fewer — residue from a previous K is the same lie in the other direction.
+
+### 10.10 What this run measures, and what it does not — the scope, declared
+
+The CPU is differenced on one host and the load is driven from it, so the delta
+is the **transmit half of one endpoint**: encap, UDP transmit, NIC. The receive
+half — NIC receive, decap, the tc redirect, the veth — is paid on the far host
+and is **not measured here**.
+
+That matters because `place()` charges `max_tunnels_per_host × charge`, and a
+real fabric's cross-host traffic (BGP, EVPN) is bidirectional, so each endpoint
+pays both halves. **The figure this run produces is a LOWER BOUND on the
+per-endpoint charge.** It is recorded as a fact (`cost_scope=transmit_half_only`)
+and said out loud in the report, because an undeclared scope is how a
+half-measurement becomes a planning number.
+
+It is still decisive in one direction, which is why the run is worth making: if
+the **lower** bound already exceeds the ~3 milli-vCPU the ladder has to spare
+(§9.5), the host counts are wrong as planned — a finding, and a conclusive one.
+Under it, the run is inconclusive about the full cost, and the receive half is
+the next thing to measure: a local arm and a generator on the far host, judged
+the same way.
 
 **And five more of t124's own predicates were blind**, on top of the three in
 §10.7 — eight in one file, every one found by running a control rather than by
