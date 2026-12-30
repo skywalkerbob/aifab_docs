@@ -136,3 +136,44 @@ make visible.
   whose loss is D8's actual symptom — which is config-mode independent.
 
 A false RED costs what a false green costs.
+
+---
+
+## If S2 is rebuilt after core sharding (2026-12-30)
+
+The baseline above was recorded when S2 had **three** lifecycle units. The core
+tier is now one unit per shard, so S2 has **six** — `dc1-pod001`, `dc1-pod002`,
+`dc1-core01`..`dc1-core04` — and **5 of its 10 core switches change management
+address**:
+
+    dc1-ba-core001..005   172.20.2.2 .. .6     UNCHANGED  (shard dc1-core01)
+    dc1-ba-core006        172.20.2.7   ->  172.20.3.2     (shard dc1-core02)
+    dc1-fr-core001/002    172.20.2.8/.9 -> 172.20.4.2/.3  (shard dc1-core03)
+    dc1-st-core001/002    172.20.2.10/.11 -> 172.20.5.2/.3 (shard dc1-core04)
+
+Nothing else moves: no pod subnet, no node address, no loopback, no ASN, and
+every derived count in `expected.py` is byte-identical, so **this baseline's
+numbers all still hold**. The gates do not change verdict until a live host is
+re-synced, because the pins are tree hashes describing what the HOST runs and a
+new commit never removes an old tree object.
+
+A rebuild has to redo, in order:
+
+1. **Re-seed NetBox** (`deploy/30-seed.sh`) — five core primary IPs change, and
+   t02/t43/t94 compare the SoT against the model, so a stale SoT fails rather
+   than passing quietly.
+2. **`C12_MGMT` is `/20`**, not `/22` — six slots are needed and a `/22` is
+   exhausted at slot 4. c12 already defaults to `/20`; an operator overriding it
+   must widen too.
+3. **Six of everything per fabric**: six `c12-<unit>.yml` topologies, six
+   `c12-oob-<unit>` networks, six `c12-ztp-<unit>` servers at six distinct
+   addresses, six served trees, six dnsmasq ranges. (The ZTP servers take no host
+   port — each sits on its own unit network at its own IP — so several per host
+   is not a new constraint.)
+4. **Re-freeze `S2_PIN_TREES`** (`platform:tools` and `platform:clab` both move)
+   and re-record this file, following its own re-freeze history above.
+5. **Six per-unit t92 passes** instead of three, each an SSH round trip under
+   `timeout 900`.
+
+Host capacity is not a new concern: placement is unchanged at 2 hosts, and the
+largest S2 shard is 5 switch VMs.

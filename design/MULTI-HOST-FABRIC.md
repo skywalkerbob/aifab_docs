@@ -292,6 +292,12 @@ Measured on S2:
     host-pod001 spans 2 mgmt subnets -> ['172.16.0.0/24', '172.16.2.0/24']
     host-pod002 spans 2 mgmt subnets -> ['172.16.1.0/24', '172.16.2.0/24']
 
+(A HOST spanning several mgmt subnets is still true and still fine — one per unit
+it holds. What changed in 2026-12-30 is the other half: a UNIT no longer spans
+hosts, because the core tier is cut into shards and each is placed whole. The
+`fabric_model.py:1071` line reference above is pre-sharding; the per-shard subnet
+is assigned in the DC core loop, from `core_shard_plan()`.)
+
 and `gen_topology.py` exits on **both** shards:
 
     nodes span 2 mgmt subnets (...) but a containerlab topology has one mgmt network
@@ -324,6 +330,27 @@ rather than co-resident, or the projection must map a shard's several logical
 subnets onto the one network clab allows. Neither is designed. `oob_plan.py`'s
 refusal of wider supernets must survive whatever replaces it — it is what stands
 between us and one sim answering another's DHCP.
+
+### DESIGNED 2026-12-30 — the shard IS the projection
+
+No projection is needed, because the thing being projected was the wrong unit.
+**One shard = one lifecycle unit = one mgmt `/24` = one host = one clab lab.** A
+lab therefore has exactly one mgmt network by construction, which is the
+constraint that forced this question, and nothing has to be mapped onto anything.
+
+The partition comes from the declared ENVELOPE —
+`size = ceil(declared cores / declared pods)`, per-fabric blocks of
+`ceil(fabric cores / size)` slots — so it is **not** placement-aware, deliberately:
+a membership that depended on the bin-packer would renumber existing core
+switches whenever the fleet changed. `place()` keeps each shard whole (atomic,
+exactly like a pod), `unit_host_spans()` fails if one ever straddles, and
+`derive()` refuses the converse (two units claiming one subnet).
+
+What a host holds is therefore several units and several `/24`s — one pod plus
+whole shards — and each `/24` has exactly one next-hop. `oob_plan.py`'s refusal of
+supernets wider than `/24` in ROUTED mode is untouched and still stands; in local
+mode it now also reports `unit_subnets`, the complete management footprint, since
+`pod_subnets` never included the core tier at all.
 
 ---
 
@@ -417,8 +444,11 @@ core tier it attaches to."* The correct contract is:
 
 ### The failed unit is not "a pod"
 
-Each host carries one pod **and five of the ten shared cores**, round-robined. So
-losing a host is not losing a pod. Measured on S2:
+Each host carries one pod **and whole core shards placed beside it**. So losing a
+host is not losing a pod. Measured on S2 (pre-sharding, when the tier was one
+unit spread switch-by-switch; the arithmetic below is that measurement, and the
+conclusion it reaches is unchanged — a host's share is now some number of WHOLE
+shards rather than a round-robin slice of single switches):
 
     cores: 10 total, 5 on host 1, 5 on host 2
     pod-1 spine->core links: 100 to host-1 cores, 100 to host-2 cores

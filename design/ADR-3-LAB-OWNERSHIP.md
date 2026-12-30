@@ -45,7 +45,7 @@ segment, which is what the model describes.
 | resource | owner |
 |---|---|
 | pod containers, topology, mgmt network | the **pod lab**, from manifest R |
-| cores assigned to one physical host | the **core-shard lab** on that host, from R |
+| the cores in one core SHARD | the **core-shard lab**, from R. A shard is an envelope-fixed partition of the tier that `place()` keeps whole — **not** "the cores that happened to land on host X"; see §4 for why that distinction is load-bearing |
 | the two-port cross-lab bridge | the **host-level link controller** — neither lab |
 | cross-host VXLAN endpoints | **local host controllers**, paired by one exact R link identity |
 | end-to-end link identity | **manifest R**, including the parallel-link discriminator and VNI |
@@ -122,6 +122,35 @@ as sizing a host by its converged-idle RSS.
 This decision is **not made here**. It requires the acceptance cases in §5 to be
 run, because "the head can reach every core on both hosts" is a claim about
 routing that only a two-host run can settle.
+
+### RESOLVED 2026-12-30 — the split cannot occur
+
+The measurement above is **no longer reachable from any placement the model
+produces**, so the options table is superseded. The core tier is cut into
+**shards** (`fabric_model.core_shard_plan()`), each shard is a lifecycle unit
+owning one `/24`, and `place()` keeps a shard whole exactly as it keeps a pod
+whole. The micro fixture now reads:
+
+    mgmt /24        hosts holding addresses in it
+    172.20.0.0/24   [(host-pod001, 16)]     pod unit
+    172.20.1.0/24   [(host-pod001, 16)]     pod unit
+    172.20.2.0/24   [(host-pod001, 3)]      core shard dc1-core01
+    172.20.3.0/24   [(host-pod001, 1)]      core shard dc1-core02
+    172.20.4.0/24   [(host-pod001, 1)]      core shard dc1-core03
+    172.20.5.0/24   [(host-pod001, 1)]      core shard dc1-core04
+
+Every `/24` sits entirely behind one host and routes with one next-hop — which is
+**option C's property**, obtained without option C's cost: the partition comes
+from the declared ENVELOPE (`ceil(declared cores / declared pods)`, per-fabric
+blocks), not from placement, so addressing and placement stay independent and a
+fleet change renumbers nothing. `unit_host_spans()` is the standing check, and
+`derive()` additionally refuses the converse — two units claiming one subnet.
+
+The capacity warning stands and is now the operative constraint: a shard needs a
+`/24` slot of its own, so the micro fixture went `/22` → `/20` and `C12_MGMT`
+with it. Sizing a pool by what the current rung fits is the error that warning
+names; the envelope reserves slots for every shard it ALLOWS, not for the ones a
+rung happens to fill.
 
 ---
 

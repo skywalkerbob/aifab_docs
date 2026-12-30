@@ -216,7 +216,7 @@ Measured, 2026-10-28, by crossing `management_units()` against `place()`:
 | rung | hosts | units | the `core` unit |
 |---|---|---|---|
 | s1-512 | 1 | 1 | n/a |
-| s2-1024 | 3 | 3 | all 10 devices on `host-core01` — **safe, by bin-packing outcome, not by design** |
+| s2-1024 | 2 | 3 | all 10 devices on `host-core01` — **safe, by bin-packing outcome, not by design** |
 | s3-4096 | 5 | 6 | **20 devices spread 4-per-host over all 5 hosts**, one ZTP server at `172.20.35.252` |
 
 On s3-4096 as planned today, one host gets the `core` unit's server and the
@@ -247,6 +247,67 @@ host. A profile change could regress it silently.
 
 **(b) is the recommendation.** It needs a decision, not an edit, so it is not
 being made here.
+
+### RESOLVED 2026-12-30 — (b), with the partition fixed by the ENVELOPE
+
+(b) was taken, in a form worth stating precisely, because the obvious reading of
+"one unit per host" is the wrong one.
+
+**What was built.** `fabric_model.core_shard_plan()` cuts the DC core tier into
+shards; each shard is a lifecycle unit, owns one mgmt subnet, and is **atomic in
+`place()`** exactly as a pod is. `derive()` stamps `core_shard` on every core
+switch, `gen_topology._units()` reports that assignment instead of authoring the
+name `core`, and `place()` places shards rather than switches.
+
+**Why not one shard per host.** A shard's membership decides its mgmt subnet, so
+if membership came from the bin-packer then changing the fleet — a bigger
+machine, a pod added — would renumber core switches that already exist. That is
+the renumbering the per-fabric sub-blocks were introduced to stop (S3 → S4 slid
+`fr-core001` from `.18` to `.41` because one shared counter made every frontend
+address depend on the backend count). So the partition comes from the DECLARED
+envelope:
+
+    size  = ceil(declared cores / declared pods)       # one pod's worth of host
+    slots = per fabric, ceil(that fabric's cores / size), in CORE_FABRICS order
+
+S3/S4/S5 share an envelope (cores 192/4/4, pods 35), so all three get size 6 and
+the same 34 slots — backend 0-31, frontend 32, storage 33 — and a core present in
+two rungs keeps its shard, its index within it, and therefore its address. t08
+asserts that (`MGMT moved` is zero across each pair). Placement then spreads
+shard *j* from pod bin *j*, so the spread is unchanged in kind; only the
+granularity of the thing spread is.
+
+**Measured outcome, every rung:**
+
+| rung | hosts before → after | units before → after | spanning units | core mgmt addresses moved |
+|---|---|---|---|---|
+| s0-64, s1-512 | 1 → 1 | 1 → 1 | 0 → 0 | 0 (no core tier) |
+| s2-1024 | 2 → 2 | 3 → 6 | 0 → 0 | 5 of 10 |
+| s3-4096 | 5 → 5 | 6 → 10 | 1 (over 5 hosts) → **0** | 14 of 20 |
+| s4-10240 | 11 → 11 | 12 → 20 | 1 (over 11) → **0** | 37 of 43 |
+| s5-32768 | 35 → 35 | 36 → 69 | 1 (over 35) → **0** | 194 of 200 |
+
+**Zero extra hosts, and no non-core device moves anywhere** — no pod subnet, no
+node address, no loopback, no ASN, and every one of `expected.py`'s derived facts
+is byte-identical before and after, on every rung. The cost is paid in units:
+six ZTP servers for S2 where there were three, ten for S3, and the per-unit t92
+loop in the admission gates makes one SSH round trip per unit.
+
+**Two further defects fell out of the same change**, both of the shape this
+document is about — a guard that evaluates to nothing:
+
+- `_check_mgmt_partition()` now asserts one-unit-one-subnet **where the addresses
+  are made**, not only on the ZTP path. The converse case had no guard at all: a
+  profile declaring fewer envelope pods than it has pods puts a pod slot on top
+  of the core tier's slot, and two units would have claimed one subnet.
+- The "no spine ports left for core uplinks" refusal read
+  `int(core_spec.get("switches", 0))`, which is 0 for every profile that declares
+  cores per fabric — so it was unreachable on S3, S4 and S5, the only rungs big
+  enough to reach it.
+
+**Still open here:** the tunnel-cost term itself. `place()` charges RAM and VM
+density and has no term for cross-host links; s5 plans 6800 of them for free, and
+the Stage-C apply below is the measurement that would change that.
 
 ### This does NOT affect the §5 experiment
 

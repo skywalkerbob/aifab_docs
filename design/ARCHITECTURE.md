@@ -52,7 +52,7 @@ Everything in this document is measured against one of these.
 | host | `gpufab-fabric-01`, n2-highmem-64 | `gpufab-s11-fabric`, m3-megamem-128 |
 | profile | `s1-512.yaml` | `s2-1024.yaml` (relocated to 172.28.0.0/22) |
 | devices / switches | 124 / 48 | 258 / 106 |
-| units | one pod | `dc1-pod001`, `dc1-pod002`, `core` |
+| units | one pod | `dc1-pod001`, `dc1-pod002`, `dc1-core01`..`dc1-core04` (six: the core tier is one unit per SHARD) |
 | SoT | NetBox on `gpufab-ops-01` (10.10.0.20) | NetBox local to the fabric host |
 | underlay BGP | 1,464 / 1,464 | 3,728 / 3,728 |
 | EVPN | 16 / 16 | 32 / 32 endpoints (16 sessions) |
@@ -123,16 +123,28 @@ was summing every address family while `bgp_peer_series` derives the ipv4
 underlay only. Two different quantities. Without the oracle there would have been
 nothing to notice against.
 
-**Management units.** Every lifecycle unit — pods *and* the core shard — owns one
-management subnet with explicit gateway, TACACS and ZTP addresses. The model
+**Management units.** Every lifecycle unit — pods *and* each **core shard** — owns
+one management subnet with explicit gateway, TACACS and ZTP addresses. The model
 asserts no device holds a unit's infrastructure address; core-shard infra
 addresses relocate to the top of the subnet when a device would otherwise collide.
+
+The core tier is cut into shards by `core_shard_plan()`, sized from the declared
+envelope (`ceil(declared cores / declared pods)`, per-fabric blocks) so the
+partition is stable across rungs of one family rather than tracking the current
+core count. **A shard is atomic in `place()`, exactly as a pod is** — which is the
+point: a unit owns one subnet and is served by ONE ZTP server on ONE host, so a
+unit spread over several hosts leaves the switches on the others served by
+nothing. That was the state until 2026-12-30: one `core` unit over 5 hosts at
+s3-4096, 11 at s4, 35 at s5. `unit_host_spans()` is the standing check for it,
+and `_check_mgmt_partition()` asserts the converse — one `/24`, one owner — where
+the addresses are allocated rather than only on the ZTP path.
 
 ## 6. The substrate and the ownership engine
 
 Containerlab builds labs of `sonic-vm` guests (QEMU inside a container, via
-vrnetlab), `linux` host nodes, and bridges. Three separate labs per S2 fabric —
-one per unit — with cross-unit links on shared bridges.
+vrnetlab), `linux` host nodes, and bridges. **One lab per lifecycle unit** — six
+for S2 since the core tier was sharded (two pods, four shards), ten for S3 — with
+cross-unit links on shared bridges.
 
 **Everything the substrate creates is owned, and ownership is durable.**
 `tools/ownership.py` is the engine:
@@ -586,7 +598,9 @@ written either way and the ordering *looked* tested when it was merely unprobed.
 ### 15.5 What the incident also proved — scoping holds
 The release adopted **4 exclusive resources and left 404 owned by other units**;
 `pod001` (124 containers) and `core` (10) were byte-identical before, mid and
-after, verified independently of the gate's own fingerprint. `_exclusive_to()`
+after, verified independently of the gate's own fingerprint. (A run record, dated:
+`core` was one unit then. The tier is now several shard units, and the scoping
+property is the same one — a release adopts only what is exclusive to it.) `_exclusive_to()`
 records why this is safe: *every* bridge is shared between a pod and the core,
 none is exclusive, so a partial teardown leaves cross-unit links standing.
 
@@ -820,7 +834,7 @@ target's IDs must *differ* and the others' must be *identical*.
 | **D2 re-adding agent** | **unknown.** The largest open correctness question |
 | **§9.3 substrate-1** | **split.** Isolation + per-unit rebuild DEMONSTRATED on a real fabric; ownership-safe unattended teardown NOT YET — §15.6 |
 | **ZTP servers outside the ledger** | closed in code (`tools/ztp_ownership.py`); **no real-host evidence yet**, and the pin was deliberately not moved |
-| **`--deploy-unit` re-serves ALL units** | the serving step sits outside the ownership scoping |
+| **`--deploy-unit` re-serves ALL units** | the serving step sits outside the ownership scoping — and the cost grew with core sharding: six ZTP servers re-served for S2 where there were three, ten for S3, 69 for S5 |
 | **residual composition** | ~6.5 s not separated into detector vs route propagation |
 | **scale beyond 2.2×** | nothing measured above s2-1024; the ladder goes to s5-32768 |
 | **SoT/render as the real ceiling** | believed, **never measured** |

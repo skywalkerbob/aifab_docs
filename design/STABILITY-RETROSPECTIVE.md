@@ -242,6 +242,30 @@ about one invocation. None of them is evidence about the system.
    whose guard clause evaluates to false must refuse, not pass — and the
    refusal must name the measurement that would lift it.
 
+   **8d. A LITERAL COPY OF A DERIVED PARTITION, and the one guard that watched
+   it.** Added 2026-12-30. The fabric's lifecycle units are derived
+   (`management_units()`), and seven scripts wrote the answer down instead:
+   `UNITS=(dc1-pod001 dc1-pod002 core)` in c11, in both admit-s2 scripts and in
+   three experiment probes, plus the clab labs, labels and topology filenames
+   built from that third name across five a-series checks. c12 had carried the
+   same literal, it VOIDed a paid instance, and `t106-red` reintroduces exactly
+   that mutation — **in c12**. So the defect was guarded in one file while the
+   property lived in seven, and when the core tier was cut into shards every one
+   of the others would have iterated two of six units and called it a complete
+   sweep. That is rule 10's failure mode with a guard standing next to it,
+   looking at the wrong thing.
+
+   The sweep that found them keys on the PROPERTY: an assignment whose VALUE
+   spells unit names — two or more of them, or any core shard, since a shard's
+   number is the model's to assign while one pod named as an experiment's
+   subject is legitimate. And **its own control caught that it was still a
+   spelling sweep**: the first predicate required the variable to be called
+   `*UNIT*`, so `CORE_U=dc1-core01` walked straight past it. The control was
+   three lines pushed through the same filter — two that must match, one that
+   must not — and it failed on the first run. A new sweep reports "none" whether
+   the tree is clean or the predicate is blind; the control is the only thing
+   that tells those apart.
+
 9. **A benign report is not a measurement.** A skip, a `0 to destroy`, a
    `No changes`, a `not applicable` — each describes the scope of what was
    looked at. Before trusting one, name what it would have had to examine to be

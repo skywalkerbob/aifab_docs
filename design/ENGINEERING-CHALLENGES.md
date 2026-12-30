@@ -145,8 +145,10 @@ fabric spans several management subnets, so generation refuses outright:
 
 This is not a limitation to work around; it reshaped the architecture. The
 project moved from a monolithic cold boot to **one lab per logical unit** — a
-pod, or the core tier — each deployed, configured, verified and torn down
-independently.
+pod, or a **core shard** — each deployed, configured, verified and torn down
+independently. (It was "the core tier", one unit; that unit was spread over every
+host by the placer while being served by one ZTP server on one of them, so the
+tier is now cut into envelope-sized shards and each is placed whole.)
 
 What that bought: per-unit rebuild without touching neighbours, incremental
 bring-up instead of all-or-nothing, and a blast radius small enough to

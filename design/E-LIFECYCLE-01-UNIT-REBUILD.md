@@ -399,6 +399,8 @@ passes the full unit list to `ztp_serve_units.sh` regardless of rebuild scope. I
 stages before swapping and provisioned switches do not re-run ZTP, so it caused
 no harm — but the serving step sits **outside** the ownership scoping that
 protects everything else, the same class of gap as the ZTP servers themselves.
+(Unchanged as a gap, larger as a cost since core sharding: "all units" is six for
+S2 and ten for S3, where it was three and six.)
 
 **A literal SoT address, written by me.** The probe hardcoded
 `NETBOX_URL=http://10.10.0.58:8000`. `tests/t52` scans untracked files and caught

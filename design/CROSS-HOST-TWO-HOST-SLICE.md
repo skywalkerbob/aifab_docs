@@ -86,10 +86,20 @@ That is `MULTI-HOST-FABRIC.md` §3's unresolved management projection. One lab p
 unit sidesteps it by construction rather than waiting for it.
 
 The fixture is generated **by script from s3-4096** with every substitution
-asserted — `pods.count 5→2`, `addressing.envelope.pods 35→2`, and
-`placement.fleet_machine → n2-standard-96` — the same precedent as
-`n2probe-1pod.yaml`. A hand-written "equivalent" would make the thing measured
-differ from the thing planned.
+asserted — `pods.count 5→2`, `addressing.envelope.pods 35→2`,
+`placement.fleet_machine → n2-standard-96`, and
+`addressing.envelope.cores_per_shard → s3's own derived size` — the same
+precedent as `n2probe-1pod.yaml`. A hand-written "equivalent" would make the
+thing measured differ from the thing planned.
+
+The shard-size pin is load-bearing and was added with core sharding:
+`core_shard_plan()` sizes a shard as `ceil(declared cores / declared pods)`, so
+cutting pods 35 → 2 would cut the tier into shards of 100 — a partition the real
+s3 never has. Pinning the full rung's size makes the slice's shards **identical
+to the corresponding shards of s3** (`dc1-core01..03`, `dc1-core33`, `dc1-core34`),
+which is asserted, and is what makes a measurement here transferable. The recipe
+itself lives once, in `tests/lib.sh::t_slice_2pod` — t111 and t112 each carried a
+copy of it before, and the copies would have diverged on exactly this line.
 
 **A checked assumption:** `_shard()` calls `place(model)` with no `host_vcpu`
 while the density path passes one. They agree at every rung because `place()`
@@ -319,17 +329,25 @@ may prove the transport with this standing, and this RED is what stops that
 proof from authorizing a full S3 deployment.
 
 **A measurement that changed this contract.** On the §2 slice the `core` unit
-**straddles both hosts** — 8 switches each — while each pod sits wholly on one:
+**straddled both hosts** — 8 switches each — while each pod sat wholly on one:
 
     unit core         -> {host-pod001: 8,   host-pod002: 8}
     unit dc1-pod001   -> {host-pod001: 169}
     unit dc1-pod002   -> {host-pod002: 169}
 
-A containerlab lab cannot span hosts, so that unit becomes one lab per host
-carrying the **same name**, and `lab:c12-core` is legitimately claimed on both.
+A containerlab lab cannot span hosts, so that unit became one lab per host
+carrying the **same name**, and `lab:c12-core` was legitimately claimed on both.
 The first version of obligation 4 would have called that a collision. It now
 compares against the per-host expectation: a name claimed by **more** hosts than
 R places it on is the finding; a name R places on two is not.
+
+**Superseded 2026-12-30, and the obligation stands anyway.** Core sharding made
+that straddle impossible: the tier is cut into shards, each shard is a lifecycle
+unit, and `place()` keeps each one whole — measured on this very slice, **zero**
+straddling units, seven units in all (2 pods + 5 shards), every one on a single
+host. The tolerance in obligation 4 is retained because its justification was
+never the straddle: **R is the authority** on which hosts hold a name, and a check
+that assumed one-host-per-name would be substituting its own rule for R's.
 
 ### 6.2 MTU: one executable transport policy
 
@@ -439,7 +457,8 @@ Stage C stays closed until all three:
 
    * ~~the device→host map~~ — `tools/device_host.py`, **delegating** to
      `gen_topology._shard` rather than re-deriving. Per host: the units present
-     there (a unit may straddle), and the EXACT switch count R places there.
+     there (several units per host; since core sharding, no unit straddles), and
+     the EXACT switch count R places there.
    * ~~per-host execution and merge with a both-halves-measured assertion~~ —
      `tools/xhost_merge.py`. Each host's `switches_targeted` must **equal** its
      expectation; `switches_unreadable` must be zero; facts that must agree
