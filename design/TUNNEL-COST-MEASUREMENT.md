@@ -897,6 +897,75 @@ reported a complete snapshot whether or not one existed — the exact defect it
 was written to prevent. It is keyed on this test's own path forms now and
 REFUSES when it matches nothing at all.
 
+### 10.9 What reading the diff found, after it was written and green
+
+Six defects, found by re-reading the gates once they existed and t124 was
+PROVEN. **Not one is reachable by a host-free test as the code stood** — which
+is why four of the six were moved into the library, where they are now covered,
+and why the remaining two are asserted as properties of the probe's text.
+
+1. **The run would have aborted at gate 2, every time.** The probe takes the
+   verdict at two points before the end, so that it does not build a lab or
+   spend windows on a substrate that already cannot answer. Both called
+   `tc_decide` on the WHOLE fact map — which VOIDs on every fact the run has not
+   reached yet — so a clean precondition pass came back *"the lab build state was
+   NOT MEASURED"*. The VOID was correct about its scope and wrong about the
+   question, which is rule 9 pointing inward: a report is a statement about what
+   was LOOKED AT. `tc_decide` takes a STAGE now and reaches its own end with OK;
+   only `all` demands a cost verdict, and an unknown stage is refused rather
+   than treated as `all`.
+2. **UNMEASURED forwarding was folded into zero forwarding** — collapsing the
+   one distinction the whole verdict is built on. A reply count the probe could
+   not read means the window was never observed; a count of 0 means the
+   substrate carried nothing, and the verdict branches VOID against FAIL on
+   exactly that. It also now folds in the set and its pairing, because replies
+   over a MISWIRED set prove a path exists and not that the model's path does.
+3. **The tunnel arm had no listener.** Both `iperf3` servers were started in
+   their host's namespace, but the tunnel arm's destination is the far NODE's
+   tenant address, which lives inside that node's namespace and is unreachable
+   from its host. A server in the wrong namespace is not a failed server: the
+   stream goes into nothing and the window prices a tunnel carrying unanswered
+   datagrams.
+4. **Both remote listeners were children of the ssh session that started them.**
+   A bare `&`, and the session ends the moment the command returns — before the
+   datagram is sent, and before the arm the server exists for begins. The
+   environment notes already say it: *"Long operations outlive SSH. Launch with
+   `setsid nohup` and poll."* Neither failure looks like a failure: a dead
+   listener reports TIMEOUT, which this gate reads as **"UDP does not cross
+   between the hosts"** — a confident, specific, wrong finding about a firewall.
+5. **The bind poll's answer was thrown away.** It polled for the listener to
+   bind, discarded the result and sent the datagram regardless, so a listener
+   that never bound produced `no` — again reported as the firewall. A race is
+   UNKNOWN, never a finding about the substrate.
+6. **An assertion label that silently empties.** Three times while writing
+   t124: a backtick inside a double-quoted label is a command substitution, so
+   bash runs it, prints `all: command not found` to stderr, and the assertion
+   reports `PASS ...treated as : VOID` — the subject gone from its own name. The
+   assertion still ran and still measured the right thing, which is precisely
+   why it survives review: the only symptom is a label with a hole in it, and a
+   check whose NAME is unmeasured cannot be audited. §18 sweeps it, shown firing
+   on the line that was wrong and not on the escaped form three labels here use
+   deliberately.
+
+**And five more of t124's own predicates were blind**, on top of the three in
+§10.7 — eight in one file, every one found by running a control rather than by
+reading it. The through-line is always the same: *a pattern matches a spelling;
+the defect is a behaviour.*
+
+* *"never without that word"* swept every MENTION of the sampler's path, so it
+  flagged the `SAMPLER=` assignment and the `scp` that places the file on the
+  host — neither of which runs anything. It sweeps INVOCATIONS now, and asserts
+  that it sees some.
+* *"each with its stdin closed"* required `setsid nohup` and the redirection on
+  one line, and the listener's redirection closes a `python3 -c` whose source
+  spans lines, which no continuation-join can bring together.
+* Two controls were aimed at assertions that could not move: relocating the
+  host-freedom catch-all still VOIDed through the tools gate below it, so
+  `unknown` has to PASS the freedom gate for the defect to exist at all.
+* And `t124-red` inherited `t115-red`'s snapshot-coverage guard keyed on `$P/`
+  (§10.7), which is the sharpest of the eight because it was *copied* blind
+  through a generation of derived harnesses.
+
 ### 10.8 Still not built after this
 
 * **The firewall rule**, which is the user's to apply, and without which the run
