@@ -266,6 +266,34 @@ about one invocation. None of them is evidence about the system.
    the tree is clean or the predicate is blind; the control is the only thing
    that tells those apart.
 
+   **8e. A CALIBRATION IS A CLAIM ABOUT THE CONDITIONS IT WAS TAKEN IN, and
+   about the range it was taken over.** Added 2026-12-30. `max_vm_per_vcpu: 0.75`
+   rests on S1 — 48 guests on 64 vCPU — and S2's 106/128, and **both were
+   single-host fabrics with zero cross-host tunnels.** Every rung above s1-512
+   plans them: 400 endpoints per host at s2-1024, up to 470 at s4-10240, each one
+   a vxlan netdev whose whole datapath is in the host kernel and is therefore
+   paid in softirq jiffies on the same vCPUs that bound is dividing up, where no
+   process accounting shows it. The bound was not wrong; it was being applied
+   outside the regime it was measured in, which is the same defect as 8c with the
+   axis rotated — 8c is a bound covering one REPRESENTATION, this is a bound
+   covering one OPERATING REGIME.
+   And it could not have been charged even if the number existed: the crossing
+   count was returned as a bare fabric total, so **there was nothing to charge a
+   host with**. A cost term needs a denominator before it needs a coefficient.
+   The same rule caught the instrument that would supply the coefficient: its
+   idle sweep ran 0, 8, 32, 64 tunnels, and applying that slope to a host
+   carrying 416 is a 6.5x extrapolation of a linearity checked over the first
+   sixth of the range. So a measured charge carries the range it was measured
+   over and the planner REFUSES above it — a fit is only a fit where it was
+   fitted — and the sweep now brackets the operating point.
+   The corollary is the useful part: **derive the pass criterion before paying
+   for the measurement.** Each rung's spare vCPU over its busiest host's endpoint
+   count says what the answer must come in under — 0.0128, 0.0034, 0.0028, and
+   **zero** at s2-1024, whose plan is already at 100% of the density bound with
+   400 uncharged endpoints on top. A run that comes back above those is a
+   finding, not a failure, and nobody has to decide afterwards what the number
+   meant.
+
 9. **A benign report is not a measurement.** A skip, a `0 to destroy`, a
    `No changes`, a `not applicable` — each describes the scope of what was
    looked at. Before trusting one, name what it would have had to examine to be

@@ -1,7 +1,8 @@
 # Measuring what a cross-host tunnel costs
 
-Status: **instrument built and tested; the paid run is not authorised.**
-Date: 2026-10-28
+Status: **instrument built and tested; the PLANNER TERM built 2026-12-30; the
+paid run is not authorised.**
+Date: 2026-10-28, planner term appended 2026-12-30
 
 ---
 
@@ -28,6 +29,12 @@ cross-host links:
 assignment exists, while the crossing count is only known at `:1337` *after* all
 of it; and that count is returned as a **bare total** with no per-host
 breakdown, so there is currently nothing to charge a host *with*.
+
+> **Resolved 2026-12-30 — §9 below.** `crossing_links(model, assign)` is now the
+> one derivation of what crosses and where it lands, `place()` returns the
+> per-host endpoint count, and the packing runs inside a fixed-point loop so a
+> charge computed *after* an assignment can constrain the assignment. What is
+> still missing is the charge itself, which is this document's measurement.
 
 So this is not a question about a hypothetical pod split. It is an uncharged
 term in the capacity model of the ladder we already intend to build.
@@ -162,8 +169,17 @@ plausible-but-unfounded number the contract exists to prevent.
 
 ## 7. Open defects found while building this
 
-1. **`tools/gpufab.py:449-458` is a second, independent derivation of host VM
-   capacity.** It derives from `sonic_vm.vcpu = 2` and `sizing.cpu_oversub = 1.5`
+1. ~~**`tools/gpufab.py:449-458` is a second, independent derivation of host VM
+   capacity.**~~ **FIXED 2026-12-30.** The switch term now reads
+   `fabric_model.max_vm_per_vcpu()`; the oversub factor keeps its non-switch
+   terms. Numerically identical on all five legacy profiles (45/27/45/18/47
+   vCPU), so nothing moved today and it tracks the catalog from now on. There is
+   deliberately NO substrate term there: the legacy CLI refuses any profile
+   carrying `fabric.regions`, so it cannot express a multi-host placement and
+   terminates no tunnels — a term keyed on a count that schema never produces
+   would be dead code wearing coverage's clothes. t105 §7e asserts the authority
+   behaviourally, by moving the bound and watching the recommendation move.
+   ORIGINAL TEXT: It derives from `sonic_vm.vcpu = 2` and `sizing.cpu_oversub = 1.5`
    → 0.75 VM/vCPU — numerically identical to `max_vm_per_vcpu`, arrived at from
    two unrelated numbers, and it never reads the catalog. Both inputs are
    profile-overridable. It feeds `gcp.machine_type: None  # auto-pick`. A tunnel
@@ -179,13 +195,21 @@ plausible-but-unfounded number the contract exists to prevent.
 3. **All four `scale-small` profiles are unplaceable as committed.** They declare
    `fleet_machine: n2-highmem-16` (admits 12 VMs at the bound) against pods of 26
    switch VMs, so `place()` refuses every one of them.
-4. **The crossing predicate `assign[a] != assign[b]` is written out five times**,
-   twice in production code (`fabric_model.py:1337` in `a`/`b` form,
-   `gen_topology.py:689` in `a`/`z` form). Nothing exports a
-   `crossing_links(model, assign)`.
-5. **`GPUFAB_MAX_VM_PER_VCPU` overrides the gate but not the planner.**
-   `tests/experiments/e-lifecycle-01-probe.sh:114` sets it to 0.85, so that run's
-   gate admitted 0.85 while `place()` still planned at 0.75.
+4. ~~**The crossing predicate `assign[a] != assign[b]` is written out five
+   times.**~~ **FIXED 2026-12-30.** `fabric_model.crossing_links(model, assign)`
+   exists and is what `place()` uses; it returns the total, the per-host
+   endpoints, the busiest host and the number of links EXAMINED (zero being a
+   failure, never "nothing crosses"). One copy stays, with a comment saying why:
+   `clab/gen_topology.py` tests the same predicate over **NetBox's cable set**
+   rather than the model's links, because the renderer's authority is the SoT.
+   Two readings of two different data sources are not one derivation duplicated.
+5. ~~**`GPUFAB_MAX_VM_PER_VCPU` overrides the gate but not the planner.**~~
+   **FIXED 2026-12-30.** `max_vm_per_vcpu()` honours it, and an unreadable value
+   REFUSES rather than falling back to the catalog silently — an operator's
+   intent is not discarded without a word. `GPUFAB_CATALOG` now reaches both
+   readers too, which is what makes the charged path testable at all: a fixture
+   catalog declaring a measured charge exercises the real code instead of a
+   patch. t105 §7e asserts both, behaviourally.
 
 ## 8. A LIVE defect found while checking this: the core unit is served by nothing
 
@@ -547,3 +571,140 @@ never been applied, which is the user's to authorize. Its own
 `deploy/checks/stage-c-plan.sh` gate refuses any plan that changes, replaces or
 destroys an existing resource, so the authorization is bounded by a check rather
 than by reading 200 lines of plan output.
+
+---
+
+## 9. The planner term, built 2026-12-30 — everything except the number
+
+The term is now wired end to end. The **coefficient is the only thing missing**,
+and it is the thing this document's experiment measures.
+
+### 9.1 What a host pays for, which did not exist as a quantity
+
+`place()` returned `cross_links` as a fabric total. A host does not pay for the
+fabric's crossings; it pays for the **endpoints terminating on it**, each of
+which is its own vxlan netdev, tc filter pair and neighbour entry. So
+`crossing_links(model, assign)` returns the per-host breakdown, and the
+distribution is uneven enough that the total was actively misleading:
+
+| rung | hosts | crossing links | endpoints/host (min..max) | mean | **busiest** |
+|---|---|---|---|---|---|
+| s2-1024 | 2 | 400 | 400..400 | 400 | **400** |
+| s3-4096 | 5 | 800 | 212..416 | 320 | **416** |
+| s4-10240 | 11 | 2000 | 200..470 | 364 | **470** |
+| s5-32768 | 35 | 6800 | 200..398 | 389 | **398** |
+
+Two things fall out of that table, both load-bearing:
+
+- **The per-host load does not grow with the fabric.** s5 has seven times s3's
+  hosts and 8.5x its links, and its busiest host carries *fewer* endpoints. The
+  load is set by the pod template's cross-pod uplinks, not by the fleet. A
+  capacity argument that assumed otherwise would have been wrong in the
+  reassuring direction.
+- **The fabric total over the host count understates s4's busiest host by 29%.**
+  Charging the mean would under-provision exactly the host that matters.
+
+### 9.2 The charge is DECLARED UNMEASURED, and the planner refuses to invent one
+
+`gcp_catalog.yaml` carries `tunnel_vcpu_per_endpoint: null` with its calibration
+record, which is now also the record of what the bound beside it does *not*
+cover. With no charge declared, `place()` plans without a substrate term — and
+the per-host load is bounded by a **declaration** instead, `placement.tunnels_per_host`,
+which every profile that plans tunnels now carries. It is not a derivation: it is
+what an operator accepts on an axis nobody has measured, and the planner refuses
+above it. A profile change that moves the substrate load therefore has to be
+looked at rather than absorbed.
+
+That refusal found something immediately: an over-large core shard takes a host
+of its own, and **a core-only host terminates every spine-to-core link as a
+tunnel — 960 endpoints**, nearly 2.4x the s3 family's declaration. t105 had
+pinned that case as "the fleet grows 5 → 6, and it costs money". True and
+incomplete: the dollars were visible and the substrate was not.
+
+### 9.3 The circularity, resolved by a fixed point
+
+The probe's own contract named it: *"the charge depends on the packing it
+constrains"*. Reserving vCPU for tunnels lowers the VM budget, which can change
+the packing, which changes the crossing count, which changes the reserve. So the
+packing is a function and the reserve is driven to a fixed point, **bounded at 8
+rounds**. Measured: every rung and both fixtures settle in **two**.
+
+Divergence is **unreachable while a pod is atomic**, and the code says so rather
+than implying a guard nobody can reach: raising the charge shrinks the VM budget
+until the pod stops fitting, and the capacity refusal fires first. s3-4096 at
+0.02 vCPU/endpoint refuses with *"pod dc1-pod001 has 50 switch VMs but a 80-vCPU
+host admits 45"* — the reserve is visible in the number it quotes. There is
+deliberately no red control for the divergence branch.
+
+### 9.4 A fit is only a fit where it was fitted
+
+The charge carries `tunnel_charge_measured_up_to`, and `place()` **refuses to
+charge above it**. The probe's declared sweep was `0 8 32 64` against hosts
+carrying 200-470, so a slope fitted over the first sixth of the range and applied
+at 416 would be a 6.5x extrapolation of a linearity nobody checked. The sweep is
+now `0 64 240 480`, which brackets the busiest host in the ladder; a run on the
+old sweep would have produced a number the planner declines to use.
+
+### 9.5 THE PASS CRITERION, derived before the spend
+
+Each rung's spare vCPU at the density bound, divided by its busiest host's
+endpoints — the charge at which that host runs out of room for the substrate:
+
+| rung | VMs on the busiest host | spare vCPU | endpoints | **affordable charge** |
+|---|---|---|---|---|
+| s3-4096 | 56 of 60 | 5.3 | 416 | **0.0128 vCPU/endpoint** |
+| s5-32768 | 59 of 60 | 1.3 | 398 | **0.0034** |
+| s4-10240 | 59 of 60 | 1.3 | 470 | **0.0028** |
+| s2-1024 | 96 of 96 | **0.0** | 400 | **0.0000** |
+
+**So the run has a verdict to compare against rather than a number to interpret
+afterwards.** If a tunnel endpoint costs more than about **three milli-vCPU**,
+the ladder's host counts are wrong as planned — which is a finding, not a failed
+run.
+
+And **s2-1024 is already over**, by any charge at all: its two-host plan packs
+both pods onto one host at 96 switch VMs against a 96-VM budget — 100% of the
+density bound — with 400 uncharged endpoints on top. t105 §7b pins that as a
+defect rather than a waiver, so the first measured milli-vCPU forces the
+decision. (The S2 that was actually *built* is a different shape: 106 VMs on one
+`m3-megamem-128` with no cross-host links at all.)
+
+### 9.6 The planner and the gate count the same thing
+
+`max_vm_per_vcpu` has had a planner/gate pair since S2 — `place()` plans it,
+`host-capacity.sh` refuses it, both counting `kind: sonic-vm`. The substrate had
+no such pairing because nothing counted it. The gate now counts
+`type: vxlan-stitch` in the same topology files, refuses above
+`--tunnels-accepted` (which c12 passes through from the profile), and **says the
+number out loud when nothing is declared** rather than passing in silence.
+
+t105 §7d asserts the pair on a real rung: the model says 416 endpoints land on
+s3-4096's busiest host, and generating that host's unit labs and counting with
+the gate's own pattern gives **288 + 128 = 416**.
+
+Adding the second counter also surfaced a latent defect in the first:
+`grep -c ... || echo 0` prints `0` *and* appends another, so a topology with no
+matches produced the two-line string `0\n0` and the arithmetic after it failed
+with *"syntax error in expression"* on stderr while the running total silently
+kept its previous value. Latent since the check was written, because a
+zero-switch topology was the only input that reached it and VOID was already the
+right answer for the wrong reason.
+
+### 9.7 Still not built
+
+**Gates 2-4 of the probe** — the lab build, the forwarding proof and the load
+drive. Unchanged from §6: it tears both hosts down and VOIDs rather than
+improvising them. The planner now has somewhere to put a measurement and a
+criterion to judge it by; it still has nothing to put there. The sampler also
+still lacks the `snapshot` entry point §6 describes, and that remains the first
+thing gate 2-4 work has to build.
+
+**A host-side count, deliberately not added.** The planner/gate pair stops at
+deploy time: `host-capacity.sh` counts what containerlab is *about to* build. The
+obvious next link is a derived fact in `expected.py` (`cross_host_endpoints_max`)
+compared against the `vx-*` netdevs actually present on a host, the way
+`admit-s3` compares every other derived fact. It is not here because the probe
+side does not exist: a derived fact nothing compares is dead coverage, which is
+the same reason there is no substrate term in the legacy estimator (§7.1). When a
+multi-host fabric is first built, that comparison is the check to add — and the
+number to compare against is already derived and asserted (§9.1).

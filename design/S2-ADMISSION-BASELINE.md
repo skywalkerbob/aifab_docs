@@ -177,3 +177,21 @@ A rebuild has to redo, in order:
 
 Host capacity is not a new concern: placement is unchanged at 2 hosts, and the
 largest S2 shard is 5 switch VMs.
+
+## The substrate, and why S2's two-host plan is the thinnest in the ladder
+
+Measured 2026-12-30: S2's two-host plan packs **both pods onto one host at 96
+switch VMs against a 96-VM budget** — 100% of `max_vm_per_vcpu` — while each host
+terminates **400 cross-host tunnel endpoints**. Its substrate headroom is
+therefore **0.0 vCPU**, and the density bound it is at was itself calibrated on
+hosts carrying zero tunnels. The charge per endpoint is unmeasured, so this is an
+exposure rather than a known over-subscription — but it is the one rung where
+*any* non-zero charge puts the plan over, and `t105 §7b` pins it as a defect so
+the first measurement forces the decision.
+
+**This does not affect the baseline above.** The S2 that was built and admitted is
+a different shape: 106 VMs on one `m3-megamem-128` with **no cross-host links at
+all**, which is why its calibration point (0.83 VM/vCPU) is sound and why every
+count in this file still holds. The exposure belongs to the two-host plan, which
+has never been built. A rebuild onto two hosts would be a new shape and should
+read `TUNNEL-COST-MEASUREMENT.md` §9.5 first.

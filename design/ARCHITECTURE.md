@@ -390,6 +390,29 @@ files containerlab is about to deploy. It refuses above the proven-good density
 and states the remedy (*"106 VMs needs >= 142 vCPU"*) rather than only refusing.
 Validated against both real hosts: exit 0 on S1, exit 1 on S2.
 
+**What that bound does not cover: the SUBSTRATE** (2026-12-30). Both calibration
+points above were taken on hosts carrying **zero cross-host tunnels**, and every
+rung above s1-512 plans them — 400 endpoints per host at s2-1024, up to 470 at
+s4-10240. A `vxlan-stitch` datapath is entirely in the host kernel, so it is paid
+in softirq jiffies on the same vCPUs this bound divides up and **no process
+accounting shows it**. The charge per endpoint is unmeasured
+(`gcp_catalog.yaml: tunnel_vcpu_per_endpoint: null`), so:
+
+- `place()` counts the endpoints **per host** (the fabric total understates
+  s4's busiest host by 29%), reports the vCPU each host has left for the
+  substrate, and refuses a load above the profile's declared
+  `placement.tunnels_per_host`. When a charge is declared it is applied, driving
+  the packing to a fixed point, and refused if applied beyond the endpoint count
+  it was measured at.
+- `host-capacity.sh` counts `type: vxlan-stitch` in the same files, refuses above
+  `--tunnels-accepted`, and **says the number out loud when nothing is declared**.
+  The two agree on a real rung: 416 planned, 288 + 128 counted.
+- **s2-1024's two-host plan is already at 100% of the density bound** — 96 VMs
+  against a 96-VM budget — with 400 uncharged endpoints on top, so its substrate
+  headroom is 0.0 vCPU. Pinned as a defect by t105 §7b, not waived. See
+  `TUNNEL-COST-MEASUREMENT.md` §9 for the term and its pass criterion
+  (~3 milli-vCPU per endpoint).
+
 **The diagnostic lesson:** the hypothesis under test was "transient
 synchronisation that will settle". It was falsified, not merely unmet — ZTP had
 *already finished*, so there was no churn to settle, and 28 one-minute samples
