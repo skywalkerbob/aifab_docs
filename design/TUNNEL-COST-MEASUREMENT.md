@@ -695,9 +695,13 @@ right answer for the wrong reason.
 **Gates 2-4 of the probe** — the lab build, the forwarding proof and the load
 drive. Unchanged from §6: it tears both hosts down and VOIDs rather than
 improvising them. The planner now has somewhere to put a measurement and a
-criterion to judge it by; it still has nothing to put there. The sampler also
-still lacks the `snapshot` entry point §6 describes, and that remains the first
-thing gate 2-4 work has to build.
+criterion to judge it by; it still has nothing to put there.
+
+> **Superseded 2026-12-30 — see §10.** Gates 2-4 are implemented. Two statements
+> in the paragraph above were also already stale when written: the sampler's
+> `snapshot` entry point had landed (see the 2026-11-11 note at §6), and the
+> probe's own collection of those snapshots could not have worked at all — it
+> checked for files in a naming scheme nothing writes. §10 records both.
 
 **A host-side count, deliberately not added.** The planner/gate pair stops at
 deploy time: `host-capacity.sh` counts what containerlab is *about to* build. The
@@ -708,3 +712,202 @@ side does not exist: a derived fact nothing compares is dead coverage, which is
 the same reason there is no substrate term in the legacy estimator (§7.1). When a
 multi-host fabric is first built, that comparison is the check to add — and the
 number to compare against is already derived and asserted (§9.1).
+
+---
+
+## 10. Gates 2-4, implemented (2026-12-30)
+
+`deploy/checks/tunnel-cost-probe.sh` ran gate 1 and then tore both hosts down
+with *"gates 2-4 are not implemented yet"*. They are implemented. The verdict
+logic lives in `tests/lib-tcost.sh`, driven through injectable runners, for the
+reason `n2-density-probe.sh` states in its own header: *"two paid runs ended on
+bugs in this instrument rather than on findings about the hardware, and it had
+no test because all of that was inline beside a gcloud call."* `tests/t124-tcost-gates.sh`
+is 120 assertions over it with fake runners, and `tests/t124-red.sh` mutates a
+copy of the tree and requires t124 to fail on the **named** assertion — 25
+controls, all firing. Both are registered in `verify.sh` in the commit that
+wrote them.
+
+### 10.1 What gate 2 measures, in order, and what it refuses
+
+1. **Is each host ours to build on.** A `docker ps --filter label=containerlab`
+   census, reusing `xhost-accept.sh::host_is_free`'s shape: non-numeric or no
+   answer is a REFUSAL, never permission. Several hundred netdevs beside a live
+   fabric is a destructive act.
+2. **Are `ethtool` and `iperf3` present.** Installed, then VERIFIED. `a4-host.sh`
+   installs neither; `ethtool` carries the offload state, which is one of
+   `tunnel_cost.judge`'s *impeaching* legs, so without it every window is clean
+   and the run is UNREADABLE. The sampler's `cap` would have classified a
+   missing `ethtool` ABSENT and carried on, losing the record rather than
+   failing.
+3. **What frame sizes this substrate can carry.** Derived from `ip route get`
+   plus `transport.clab_tunnel_mtu`, never named.
+4. **Does UDP 14789 cross at all.** One datagram, whose LISTENER reports what it
+   received — not the sender reporting that it sent, which a blocked path also
+   does. Measured BEFORE the lab is built.
+5. **The lab**, on both hosts, each naming the other, VNIs derived as
+   `base + i` so the two ends agree with no coordination — which
+   `tunnel_check pair` then confirms *independently* rather than restating.
+6. **That it FORWARDS**, proven by replies received. A tunnel's TX counters move
+   whether or not the far end exists: measured in the sampler, 203 redirects, 0
+   packets transmitted, 209 TX errors, `dropped` zero throughout.
+7. **The MTU boundary**, judged at the boundary *this* substrate has.
+
+### 10.2 The two prerequisites the run refuses on, and why `plan` says so
+
+Neither is something the probe may create for itself, and both are now stated in
+`plan` — the mode an operator reads *before* spending — rather than discovered
+after.
+
+**UDP 14789 does not cross between two a4 hosts.** GCP ingress is default-deny
+and `gpufab-vpc` carries no allow-internal rule at all; the only udp/14789 rule
+in the tree is on `gpufab-fabric-vpc`, target tag `gpufab-xh`, in
+`terraform/stage-c`, which has never been applied. `a4-host.sh` creates on
+`gpufab-vpc` with tag `gpufab-sim`. Without the rule the lab builds cleanly,
+every netdev appears, the tunnels' TX counters move and **nothing arrives** —
+the failure `tests/t79-vxlan-port.sh` exists for. The rule must match
+DESTINATION port only (the source port is ephemeral: 44719, 45124, 39733
+measured) and must not open 4789. **`terraform apply` is the user's to run.**
+
+**The 8000-byte arm cannot cross these hosts.** They are single-NIC on
+`gpufab-vpc` at IP MTU 1460, which puts the clab tunnel at 1410, and an
+oversized frame on a stitch is dropped **at the tc redirect** — no ICMP, no
+counter the sender can see. A run that attempted it would have measured the cost
+of DROPPING and reported it as the cost of a tunnel. Gate 2 therefore refuses
+that size **by name**, with the substrate that would lift it (the 8896-MTU
+fabric VPC), and measures the 128-byte arm — which is the one the decision rests
+on, because this fabric's cross-host traffic is control plane. By
+`MULTI-HOST-FABRIC.md` §7's own definition this makes the run a **Stage-A
+instrument**: it qualifies nothing about an 8896-MTU substrate, and the
+write-up must say so rather than imply otherwise.
+
+So on an unmodified `gpufab-vpc` the run VOIDs at gate 2 having spent a few
+minutes of two instances and produced no measurement. That is the intended
+behaviour.
+
+### 10.3 The local arm, and why it is a bare veth pair
+
+The cost that matters is the DELTA between carrying a link locally and carrying
+it through a stitch, because splitting a pod CONVERTS local links rather than
+adding them (§4). The unsplit case is container → veth → container: one veth
+transmit and one receive in a peer network namespace. The local arm is
+container → veth → the HOST namespace: the same one transmit and the same one
+receive, since a container's stack *is* the host kernel in another namespace.
+What the tunnel arm adds on top — the tc mirred redirect, the vxlan encap, the
+UDP transmit and the NIC — is exactly the delta the planner charges for.
+
+It is **not** built from a clab link, and that is the load-bearing part: a plain
+clab veth puts BOTH ends inside containers and leaves nothing on the host, so
+there would be no host-side counter to divide the CPU by — and
+`tcost_conditions.py` reads a `local` condition's packet count from the host's
+`ve-*` devices. The arm's host end is named into that namespace deliberately,
+and its end state is a REPLY, not a created netdev.
+
+### 10.4 Both traffic arms stand at ONE tunnel
+
+`per_packet_cost` removes the host's kernel floor taken at the LOWEST idle
+tunnel count, so any tunnels standing during a traffic window carry their
+at-rest cost *into* that window — and the two arms will not have moved identical
+packet counts, so a shared structural term does **not** cancel once each is
+normalised per packet. Equalising K across the arms does not fix that;
+minimising it does, and the at-rest cost of K tunnels is what the gate-3 sweep
+measures separately. The residual is then one tunnel's rest cost, which the
+sweep quantifies.
+
+Offered load is stated in **packets per second**, not bits: the cost this feeds
+is per-packet, and a bitrate held constant across two packet sizes offers two
+different packet rates, at which point the arms stop being comparable between
+sizes.
+
+### 10.5 One offered size per judgement — a defect in the instrument
+
+`tunnel_cost.per_packet_cost` **sums** the conditions of a kind. A conditions
+file carrying a 128-byte arm and an 8000-byte arm together therefore reported
+ONE blended us/packet, with `PER_PACKET_COST` **PROVEN**. Measured before the
+guard existed: true deltas of 2.0 and 6.0 us/pkt came out as **4.0** — a figure
+correct for neither size, wearing a passing leg, from a traffic mix no fabric
+will reproduce. Gate 4 drives exactly those two sizes, so the paid run would
+have walked straight into it.
+
+Both sizes are measured precisely BECAUSE the answer differs between them
+(confounder (b): the control plane is small packets, a throughput test measures
+the big ones), so they belong to two runs that share an idle sweep. The judge
+now refuses a mixed file, and the spread is **derived** from bytes/packets
+rather than taken from a declared `packet_bytes`: a declared size is a second
+copy of a fact the samples already carry, and the copy is what survives when the
+load driver quietly ignores the size it was asked for. A stitched frame exceeds
+its local twin by the fixed 50 B of VXLAN/UDP/IP/Ethernet and by nothing else,
+so a spread beyond 2x is a mixed file and not an encapsulated one — which also
+catches two *arms* driven at different sizes, where the delta would price the
+difference between two workloads as the cost of a tunnel. The refusal
+propagates: no planner charge is derived from a blend, and `BOUND_SURVIVES` goes
+NOT-ASSERTED rather than answering from it.
+
+### 10.6 Four things that had never run
+
+Each of these was committed, looked complete, and could not have worked — which
+is why they survived: the gates that would have exercised them were the
+unimplemented ones.
+
+* **The probe's snapshot collection matched nothing.** It declared
+  `SURFACES="proc-stat softnet ip-link tc-filter ethtool-k meta"` against a
+  sampler that writes `tunnelcost-<surface>-<label>.txt` and an assembler that
+  reads `ip-s-d-link-vx` and `ethtool-k-underlay`. Three of those six names
+  exist nowhere, `meta` is not a surface at all, and the glob that collected
+  them (`$label.*`) matched not one file the sampler produces. Every snapshot
+  would have reported every surface absent. The checklist is now **asked for**
+  (`tcost_conditions.py --surfaces <kind>`), beside the maps it is read from.
+* **The post snapshot destroyed the pre snapshot's facts.** Both brackets of a
+  window were given the same capture directory, and the sampler truncates
+  `tunnelcost-facts.txt` on every invocation — where the offload histogram and
+  every surface classification live. Each label now has its own directory.
+* **Two `local` statements that read what they assign.** `local host="$1"
+  label="$2" ... d="$EVIDENCE/$host/$label"` resolves `d` to `$EVIDENCE//`,
+  because a name assigned in a `local` has not taken effect for the rest of that
+  same statement. The same defect a second time in gate 2f made the runner NAME
+  come out empty. Shellcheck SC2318 names both, and the sampler already carries
+  a comment about the same trap.
+* **A skip naming a remedy that does not exist.** The gates pointed at a
+  `TCOST-RUNBOOK` referenced in exactly one place in the tree — that line — and
+  nowhere written.
+
+### 10.7 Three of t124's own assertions were blind when written
+
+Recorded because they are the same defect the test exists to catch, found by
+running the controls: **a pattern matches a spelling; the defect is a
+behaviour.**
+
+* *"the probe hardcodes no vxlan udp port"* fired on the operator-facing line
+  naming 4789 as the port which must NOT be opened — correct, necessary prose
+  that cannot configure anything. The port is now asserted to be a PARAMETER, by
+  passing 59999 through `tc_topology` and reading it back.
+* *"no runner drops its stderr"* required `compute ssh` and the redirection on
+  one PHYSICAL line, and they sit on two lines of the same logical command. The
+  control's mutation went undetected and reported the wrong reason. Line
+  continuations are joined before the sweep now, and the join itself is asserted
+  to see whole commands.
+* *"exactly one single-instance networkIP derivation exists"* counted 2, because
+  `t124-red.sh` must CONTAIN the pattern in order to reintroduce it. Excluded by
+  NAME, with the reason, and the exclusion is asserted to still exist **and** to
+  still carry the pattern.
+
+And `t124-red` inherited `t115-red`'s snapshot-coverage guard, which keys on
+`$P/`; t124 writes `$SRC/` and `$TOOLS/`, so it matched nothing and would have
+reported a complete snapshot whether or not one existed — the exact defect it
+was written to prevent. It is keyed on this test's own path forms now and
+REFUSES when it matches nothing at all.
+
+### 10.8 Still not built after this
+
+* **The firewall rule**, which is the user's to apply, and without which the run
+  VOIDs at gate 2 (§10.2).
+* **A dual-NIC, 8896-MTU pair.** Until `terraform/stage-c` is applied the
+  8000-byte arm is refused and the run is Stage-A only.
+* **`pps_per_tunnel`.** Unchanged and deliberate: the per-packet cost is
+  measured here, but the packet RATE a real fabric tunnel carries is a property
+  of BGP/EVPN on a live fabric. `PLANNER_CHARGE` and `BOUND_SURVIVES` stay
+  NOT-ASSERTED until it is supplied from a fabric measurement. The fabric-scale
+  A/B of §5 needs no such input, which is why it remains the preferred
+  experiment and this remains the cheap one.
+* **The host-side `cross_host_endpoints_max` comparison** (§9.7), for the same
+  reason as before: there is still no multi-host fabric to compare against.

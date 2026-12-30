@@ -294,6 +294,57 @@ about one invocation. None of them is evidence about the system.
    finding, not a failure, and nobody has to decide afterwards what the number
    meant.
 
+   **8f. AN INSTRUMENT THAT AGGREGATES ACROSS A DIMENSION THE CALLER VARIED
+   reports one number correct for none of it — and reports it PROVEN.** Added
+   2026-12-30. `tunnel_cost.per_packet_cost` sums the conditions of a kind,
+   which is right for replicates and wrong the moment the caller varies
+   something. The probe's own contract drives TWO packet sizes, 128 B and 8000 B,
+   precisely because the answer differs between them; fed both in one conditions
+   file the judge reported a single blended figure with `PER_PACKET_COST`
+   **PROVEN**. Measured: true deltas of 2.0 and 6.0 us/pkt came out as **4.0**, a
+   figure no fabric will ever reproduce. Nothing in the module knew the dimension
+   existed, so nothing could refuse it. This is 8c and 8e again from a third
+   angle — those are a bound applied outside its representation and outside its
+   regime; this is an aggregate taken across a dimension nobody declared.
+   Two things make the fix hold. The spread is **derived** from bytes/packets
+   and not taken from a declared field: a declared size is a second copy of a
+   fact the samples already carry, and the copy is what survives when the load
+   driver quietly ignores the size it was asked for. And the PASSING leg now
+   states the span it observed, so the pass is a positive observation rather
+   than the absence of a complaint — which is the difference between "the arms
+   matched" and "nobody checked whether they matched".
+   **And the guard needs the no-false-positive case asserted beside it.** A
+   stitched frame exceeds its local twin by exactly 50 B of VXLAN/UDP/IP/Ethernet,
+   so a correct 128-byte run's two arms differ by 1.29x. A refusal keyed on "the
+   arms differ at all" would refuse every real run, so the test asserts the 1.29x
+   case PASSES in the same breath as asserting the 47x case fails.
+
+   **8g. A PROPERTY SWEEP KEYED ON LAYOUT, ON PROSE, OR ON ITS OWN CONTROL FILE.**
+   Added 2026-12-30, and all three were found by running controls rather than by
+   reading. §10's rule says to sweep the property and not the shape; these are
+   the three ways a sweep still ends up matching a spelling.
+   *Layout:* `grep -cE 'compute ssh.*2>/dev/null'` requires both halves on one
+   PHYSICAL line, and they sit on two lines of the same logical command — so the
+   control that reintroduced a stderr-dropping runner went undetected and
+   reported the wrong reason. Join the continuations first, and assert the join
+   sees whole commands.
+   *Prose:* a sweep for a port literal fired on the operator-facing line that
+   names the port which must NOT be opened. That line is correct and necessary
+   and cannot configure anything. The property is that the port is a PARAMETER,
+   which is provable by passing one through and reading it back — a behaviour,
+   not a spelling.
+   *Its own control file:* a red file must CONTAIN the defect text in order to
+   reintroduce it, so it is a second copy of every pattern it mutates, by
+   construction. Exclude it BY NAME with the reason, and assert the exclusion
+   still exists AND still carries the pattern.
+   The fourth instance is the sharpest and belongs with 10a: a derived harness
+   inherited a snapshot-coverage guard keyed on `$P/`, while the test it guards
+   writes `$SRC/`. It matched nothing and would have reported a complete
+   snapshot whether or not one existed — the exact defect it was written to
+   prevent, carried through a generation of copying. **A sweep that matches
+   NOTHING AT ALL must refuse**, because "none found" and "the predicate is
+   blind" are the same output.
+
 9. **A benign report is not a measurement.** A skip, a `0 to destroy`, a
    `No changes`, a `not applicable` — each describes the scope of what was
    looked at. Before trusting one, name what it would have had to examine to be

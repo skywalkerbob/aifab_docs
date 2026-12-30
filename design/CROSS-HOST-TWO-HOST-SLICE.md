@@ -253,6 +253,16 @@ Absent from terraform entirely, and all three are prerequisites:
 * a **fabric VPC at MTU 8896**
 * a firewall rule allowing **UDP 14789, destination only**, between fabric hosts. Nothing today permits fabric↔fabric UDP; `sims.tf` denies cross-sim udp/icmp outright
 
+> **This is now MEASURED rather than assumed (2026-12-30).** `tunnel-cost-probe.sh`
+> gate 2 sends one datagram on the port before building anything, and the
+> LISTENER reports what it received — not the sender reporting that it sent,
+> which a blocked path also does. Absent the rule it VOIDs naming the rule, the
+> port, that the match must be destination-only, that 4789 must not be opened,
+> and that `terraform apply` is the user's to run. The reason it is measured
+> first: without the rule the lab builds cleanly, every netdev appears, the
+> tunnels' TX counters move and nothing arrives — `tests/t79-vxlan-port.sh`'s
+> failure. See `TUNNEL-COST-MEASUREMENT.md` §10.2.
+
 `terraform apply` is the user's to run.
 
 ## 5. Sequencing — host-free first, then ONE paid run
